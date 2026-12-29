@@ -84,6 +84,77 @@ button { font: inherit; cursor: pointer; }
 
 .alert { padding: 14px 18px; margin-bottom: 24px; background: var(--paper); color: var(--red); border-radius: 6px; font-weight: 600; }
 
+/* Desk: the lamp, the books in progress and the next one, standing on one tabletop. */
+.desk { margin-bottom: 44px; }
+.desk-top { display: grid; grid-template-columns: 1.15fr 2fr 1fr; margin-top: 8px; }
+.slots { display: grid; grid-template-columns: 1fr 1fr; }
+.desk-item { display: flex; flex-direction: column; min-width: 0; }
+.stage {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 208px;
+  padding: 0 10px;
+  border-bottom: 14px solid var(--wood);
+  box-shadow: inset 0 -3px 0 var(--wood-light);
+}
+.desk-text, .today-text { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 12px 0; text-align: center; }
+.desk-text .quiet { margin: 0; font-size: .92rem; line-height: 1.4; }
+.waiting { font-weight: 700; color: var(--brass); font-variant-numeric: lining-nums; }
+.links { display: flex; gap: 18px; }
+.desk progress { background: var(--wall-line); margin: 4px 0; }
+.desk progress::-webkit-progress-bar { background: var(--wall-line); }
+.desk progress::-webkit-progress-value { background: var(--brass); }
+.desk progress::-moz-progress-bar { background: var(--brass); }
+
+.front {
+  display: grid;
+  place-items: center;
+  width: 122px;
+  height: 170px;
+  margin-bottom: 3px;
+  padding: 14px 12px 14px 18px;
+  border: 0;
+  border-radius: 3px 6px 6px 3px;
+  background: linear-gradient(90deg, rgb(0 0 0 / .3), transparent 10%, rgb(255 255 255 / .08) 12%, transparent 40%), var(--spine);
+  box-shadow: 3px 0 0 #e2d3b0, 4px 0 0 #a08c67;
+  color: #fff6e2;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+}
+.front.light { color: var(--ink); }
+.front span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; overflow-wrap: anywhere; max-width: 100%; font-size: .95rem; }
+.empty-front { padding: 14px; border: 2px dashed var(--on-wall-quiet); background: none; box-shadow: none; color: var(--on-wall); }
+.empty-front:hover { background: var(--wall-line); }
+
+.shade { fill: #2f6b52; }
+.shade-side { fill: #3f8367; }
+.bulb { fill: #6b6a58; }
+.glow { fill: #f6d489; opacity: 0; transition: opacity .5s ease-out; }
+.lit .glow { opacity: .28; }
+.lit .bulb { fill: #ffe9ad; }
+.lit .shade { fill: #4f9a72; }
+.lit .shade-side { fill: #66b288; }
+.lit #read-today { background: #f7dfa6; }
+.week { display: flex; gap: 2px; }
+.day {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--on-wall);
+  font-size: .85rem;
+  font-weight: 600;
+}
+.day::before { content: ""; width: 28px; height: 28px; border: 2px solid var(--on-wall-quiet); border-radius: 50%; }
+.day:disabled { cursor: default; opacity: .5; }
+.day.is-today::before { border-color: var(--brass); }
+.day.read::before { background: var(--brass); border-color: var(--brass); }
+
 /* Bookcase: every row is 216px tall, 200px of space above a 16px plank. */
 .section-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 44px; margin-bottom: 8px; }
 .bookcase {
@@ -210,6 +281,7 @@ input:not([type="checkbox"]), textarea {
 textarea { resize: vertical; }
 .pair { display: grid; grid-template-columns: 1fr 1.4fr; gap: 16px; }
 .pair > * { min-width: 0; }
+.pair.single { grid-template-columns: 1fr; }
 .check { display: flex; align-items: center; gap: 12px; min-height: 44px; margin-bottom: 0; }
 .check input { width: 22px; height: 22px; margin: 0; accent-color: #2f6b52; }
 .preview { min-height: 1.5em; margin-top: 14px; font-weight: 700; color: #265a44; }
@@ -236,6 +308,9 @@ textarea { resize: vertical; }
 @media (max-width: 760px) {
   .top { grid-template-columns: 1fr; padding-bottom: 28px; }
   .actions button { flex: 1 1 auto; padding-inline: 10px; }
+  .desk-top { grid-template-columns: 1fr; gap: 32px; }
+  .today .stage { height: 184px; }
+  .day { width: 42px; }
   .columns { grid-template-columns: 1fr; }
   .paper { padding: 22px 20px; }
   .bookcase { border-width: 10px 10px 0; }
