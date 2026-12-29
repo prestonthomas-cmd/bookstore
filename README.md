@@ -2,6 +2,8 @@
 
 Finish books to unlock a budget for new ones.
 
+**Live app: https://prestonthomas-cmd.github.io/bookstore/**
+
 ## How it works
 
 - **Unlock money.** Each finished book unlocks $3 per 100 pages, plus $2 if you already owned it. The page amount grows 25% with each further book you finish in the same month.
