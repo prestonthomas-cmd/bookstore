@@ -4,8 +4,7 @@ const KEY = "bookstore";
 const $ = (id) => document.getElementById(id);
 const SPINES = ["#8c3b32", "#2f5d62", "#8a6220", "#4a5a3a", "#3d4a6b", "#7a4a63", "#a65b34", "#e0d2b2"];
 
-let state = { version: 1, books: [], purchases: [] };
-let editingId = null;
+let state = Rules.emptyState();
 let lastAddedId = null;
 
 /* ---------- Storage ---------- */
@@ -14,7 +13,7 @@ function load() {
   let raw = null;
   try {
     raw = localStorage.getItem(KEY);
-    state = raw ? Rules.parseState(JSON.parse(raw)) : { version: 1, books: [], purchases: [] };
+    state = raw ? Rules.parseState(JSON.parse(raw)) : Rules.emptyState();
   } catch (error) {
     // Keep the unreadable copy so a later save can't destroy it.
     try { if (raw) localStorage.setItem(KEY + "-unreadable", raw); } catch {}
@@ -49,7 +48,7 @@ function today() {
 }
 
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-const summary = (books = state.books) => Rules.summarize(books, state.purchases, today());
+const summary = (from = state) => Rules.summarize(from, today());
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const showDate = (date) =>
   new Date(date + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -104,6 +103,7 @@ function render() {
   $("total-spent").textContent = Rules.dollars(s.spent);
   $("total-left").textContent = Rules.dollars(s.balance);
 
+  renderDesk(s);
   renderShelf(s);
   renderRecord(s);
   renderPurchases();
@@ -114,7 +114,15 @@ function renderShelf(s) {
   shelf.replaceChildren();
   $("shelf-empty").hidden = s.entries.length > 0;
   $("export-csv").hidden = s.entries.length === 0;
-  for (const { book, payout, levelBefore, levelAfter } of s.entries) {
+  for (const { book, payout, level } of s.shelf) {
+    if (!book) {
+      const { decor, decorName } = Rules.LEVELS[level];
+      const piece = el("li", "decor");
+      piece.title = decorName;
+      piece.append(decorSvg(decor), el("span", "sr-only", decorName));
+      shelf.append(piece);
+      continue;
+    }
     const item = el("li");
     const spine = el("button", "spine");
     spine.type = "button";
@@ -129,17 +137,9 @@ function renderShelf(s) {
     spine.title = book.title;
     spine.setAttribute("aria-label", `${book.title}, finished ${showDate(book.finished)}, unlocked ${Rules.dollars(payout)}. Edit`);
     spine.append(el("span", "", book.title));
-    spine.addEventListener("click", () => openBook(book));
+    spine.addEventListener("click", () => openBook("edit", book));
     item.append(spine);
     shelf.append(item);
-
-    for (let level = levelBefore + 1; level <= levelAfter; level++) {
-      const { decor, decorName } = Rules.LEVELS[level];
-      const piece = el("li", "decor");
-      piece.title = decorName;
-      piece.append(decorSvg(decor), el("span", "sr-only", decorName));
-      shelf.append(piece);
-    }
   }
   lastAddedId = null;
 }
@@ -187,19 +187,204 @@ function renderPurchases() {
   }));
 }
 
-/* ---------- Adding and editing books ---------- */
+/* ---------- Reading now ---------- */
 
-function openBook(book) {
-  editingId = book ? book.id : null;
-  $("book-dialog-title").textContent = book ? "Edit book" : "I finished a book";
-  $("book-save").textContent = book ? "Save changes" : "Add to shelf";
-  $("book-remove").hidden = !book;
-  $("book-title").value = book ? book.title : "";
-  $("book-pages").value = book ? book.pages : "";
-  $("book-date").value = book ? book.finished : today();
+function renderDesk(s) {
+  const date = today();
+  const readToday = state.days.includes(date);
+  $("today").classList.toggle("lit", readToday);
+  $("read-today").textContent = readToday ? "You read today" : "I read today";
+  $("read-today").setAttribute("aria-pressed", String(readToday));
+
+  $("week").replaceChildren(...s.week.map(({ date: day, read }) => {
+    const dot = el("button", read ? "day read" : "day");
+    const when = new Date(day + "T12:00:00");
+    dot.type = "button";
+    dot.textContent = when.toLocaleDateString(undefined, { weekday: "narrow" });
+    dot.disabled = day > date;
+    if (day === date) dot.classList.add("is-today");
+    dot.setAttribute("aria-label", when.toLocaleDateString(undefined, { weekday: "long" }));
+    dot.setAttribute("aria-pressed", String(read));
+    dot.dataset.day = day;
+    return dot;
+  }));
+  const count = s.week.filter((d) => d.read).length;
+  $("week-line").textContent =
+    count >= Rules.WEEKLY_GOAL ? `${count} days this week. You reached your goal.` : `${count} of ${Rules.WEEKLY_GOAL} days this week`;
+
+  const slots = state.reading.map((book) => readingSlot(book, s));
+  while (slots.length < Rules.READING_SLOTS) slots.push(emptySlot());
+  $("slots").replaceChildren(...slots);
+  renderNext(s);
+}
+
+function textButton(label, onClick, description) {
+  const button = el("button", "text-button", label);
+  button.type = "button";
+  if (description) button.setAttribute("aria-label", description);
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function cover(title, color) {
+  const node = el("div", "front");
+  node.style.setProperty("--spine", color);
+  if (color === "#e0d2b2") node.classList.add("light");
+  node.append(el("span", "", title));
+  return node;
+}
+
+function deskItem(stageContent, ...text) {
+  const item = el("div", "desk-item");
+  const stage = el("div", "stage");
+  const words = el("div", "desk-text");
+  stage.append(stageContent);
+  words.append(...text);
+  item.append(stage, words);
+  return item;
+}
+
+function readingSlot(book, s) {
+  const finished = { ...book, note: "", finished: today(), added: Date.now() };
+  const waiting = summary({ ...state, books: [...state.books, finished] }).unlocked - s.unlocked;
+  const finish = el("button", "secondary", "I finished it");
+  finish.type = "button";
+  finish.setAttribute("aria-label", `I finished ${book.title}`);
+  finish.addEventListener("click", () => openBook("finish", book));
+  const links = el("div", "links");
+  links.append(
+    textButton("Edit", () => openBook("edit-reading", book), `Edit ${book.title}`),
+    textButton("Set aside", () =>
+      confirmAction(`Set aside ${book.title}?`, "That's fine, not every book is worth finishing. This frees the slot and doesn't cost you anything.", "Set aside", () =>
+        commit({ ...state, reading: state.reading.filter((b) => b.id !== book.id) })
+      ), `Set aside ${book.title}`)
+  );
+  return deskItem(
+    cover(book.title, spineColor(book)),
+    el("p", "waiting", waiting > 0 ? `${Rules.dollars(waiting)} waiting` : "Double points waiting"),
+    el("p", "quiet", `${plural(book.pages, "page")}, started ${showDate(book.started)}`),
+    finish, links
+  );
+}
+
+function emptySlot() {
+  const start = el("button", "front empty-front", "Start a book");
+  start.type = "button";
+  start.addEventListener("click", () => openBook("start"));
+  return deskItem(start, el("p", "quiet", "Room for one more."));
+}
+
+function renderNext(s) {
+  const next = state.next;
+  let item;
+  if (!next) {
+    const choose = el("button", "front empty-front", "Choose your next book");
+    choose.type = "button";
+    choose.addEventListener("click", () => openNext());
+    item = deskItem(choose, el("p", "waiting", "Next up"), el("p", "quiet", "One book to look forward to."));
+  } else {
+    const parts = [el("p", "waiting", "Next up")];
+    const links = el("div", "links");
+    if (next.cents === null) {
+      if (state.reading.length < Rules.READING_SLOTS) {
+        const start = el("button", "secondary", "Start reading");
+        start.type = "button";
+        start.addEventListener("click", () => openBook("start", { title: next.title }, true));
+        parts.push(el("p", "quiet", "Ready when you are."), start);
+      } else {
+        parts.push(el("p", "quiet", "Finish a book or set one aside to start this."));
+      }
+    } else if (s.balance >= next.cents) {
+      const bought = el("button", "secondary", "I bought it");
+      bought.type = "button";
+      bought.addEventListener("click", () => openPurchase(true));
+      parts.push(el("p", "quiet", `You've unlocked enough for this. It's ${Rules.dollars(next.cents)}.`), bought);
+    } else {
+      const bar = el("progress");
+      bar.max = next.cents;
+      bar.value = Math.max(0, s.balance);
+      bar.setAttribute("aria-label", `Saved toward ${next.title}`);
+      parts.push(bar, el("p", "quiet", `${Rules.dollars(next.cents - Math.max(0, s.balance))} to go of ${Rules.dollars(next.cents)}`));
+    }
+    links.append(textButton("Edit", () => openNext(), `Edit next up, ${next.title}`));
+    parts.push(links);
+    item = deskItem(cover(next.title, SPINES[hash(next.title) % SPINES.length]), ...parts);
+  }
+  $("next").replaceChildren(...item.childNodes);
+}
+
+function toggleDay(day) {
+  const before = summary();
+  const days = state.days.includes(day) ? state.days.filter((d) => d !== day) : [...state.days, day].sort();
+  if (!commit({ ...state, days })) return;
+  const after = summary();
+  if (after.level > before.level) {
+    const { name, decorName } = Rules.LEVELS[after.level];
+    $("week-line").textContent = `You reached level ${after.level + 1}: ${name}. ${decorName} added to your shelf.`;
+  }
+}
+
+$("read-today").addEventListener("click", () => toggleDay(today()));
+$("week").addEventListener("click", (event) => {
+  const day = event.target.dataset.day;
+  if (!day) return;
+  toggleDay(day);
+  $("week").querySelector(`[data-day="${day}"]`).focus();
+});
+
+function openNext() {
+  const next = state.next;
+  $("next-title").value = next ? next.title : "";
+  $("next-price").value = next && next.cents ? (next.cents / 100).toFixed(2) : "";
+  $("next-remove").hidden = !next;
+  $("next-error").textContent = "";
+  $("next-dialog").showModal();
+}
+
+$("next-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const title = $("next-title").value.trim();
+  const price = $("next-price").value.trim();
+  const cents = price ? Rules.parseDollars(price) : null;
+  if (!title) return fail("next-error", "next-title", "Enter the book's title.");
+  if (price && !cents) return fail("next-error", "next-price", "Enter a price, such as 14.99, or leave it blank.");
+  $("next-dialog").close();
+  commit({ ...state, next: { title, cents } });
+});
+
+$("next-remove").addEventListener("click", () => {
+  $("next-dialog").close();
+  commit({ ...state, next: null });
+});
+
+/* ---------- Starting, finishing and editing books ---------- */
+
+// One form, four uses. "finish" may begin from a book on the desk.
+const BOOK_FORMS = {
+  start: { title: "Start a book", save: "Start reading" },
+  "edit-reading": { title: "Edit book", save: "Save changes" },
+  finish: { title: "I finished a book", save: "Add to shelf" },
+  edit: { title: "Edit book", save: "Save changes" },
+};
+let form = { mode: "finish", id: null, fromNext: false };
+
+const formIsReading = () => form.mode === "start" || form.mode === "edit-reading";
+
+function openBook(mode, book = {}, fromNext = false) {
+  form = { mode, id: book.id || null, fromNext };
+  const reading = formIsReading();
+  $("book-dialog-title").textContent = BOOK_FORMS[mode].title;
+  $("book-save").textContent = BOOK_FORMS[mode].save;
+  $("book-remove").hidden = mode !== "edit";
+  $("book-date-field").hidden = reading;
+  $("book-note-field").hidden = reading;
+  $("book-pair").classList.toggle("single", reading);
+  $("book-title").value = book.title || "";
+  $("book-pages").value = book.pages || "";
+  $("book-date").value = book.finished || today();
   $("book-date").max = today();
-  $("book-owned").checked = book ? book.owned : true;
-  $("book-note").value = book ? book.note : "";
+  $("book-owned").checked = book.owned !== false;
+  $("book-note").value = book.note || "";
   $("book-error").textContent = "";
   updatePreview();
   $("book-dialog").showModal();
@@ -212,19 +397,24 @@ function readPages() {
 }
 
 function draftBook() {
-  const old = state.books.find((b) => b.id === editingId);
+  const old = state.books.find((b) => b.id === form.id);
   return {
-    id: old ? old.id : newId(),
+    // Keeping the id keeps the book's color when it moves from the desk to the shelf.
+    id: form.id || newId(),
     title: $("book-title").value.trim(),
     pages: readPages(),
     owned: $("book-owned").checked,
     note: $("book-note").value.trim(),
-    finished: $("book-date").value,
+    finished: formIsReading() ? today() : $("book-date").value,
     added: old ? old.added : Date.now(),
   };
 }
 
-const withBook = (book) => [...state.books.filter((b) => b.id !== book.id), book];
+const withBook = (book) => ({
+  ...state,
+  books: [...state.books.filter((b) => b.id !== book.id), book],
+  reading: state.reading.filter((b) => b.id !== book.id),
+});
 
 function updatePreview() {
   const book = draftBook();
@@ -232,9 +422,9 @@ function updatePreview() {
   if (book.pages && Rules.isDate(book.finished)) {
     const after = summary(withBook(book));
     const change = after.unlocked - summary().unlocked;
-    if (editingId) text = `This book unlocks ${Rules.dollars(after.entries.find((e) => e.book.id === book.id).payout)}.`;
-    else if (change > 0) text = `This unlocks ${Rules.dollars(change)}.`;
-    else text = "That month's $50 is already unlocked, so this earns double points.";
+    if (form.mode === "edit") text = `This book unlocks ${Rules.dollars(after.entries.find((e) => e.book.id === book.id).payout)}.`;
+    else if (change <= 0) text = "That month's $50 is already unlocked, so this earns double points.";
+    else text = formIsReading() ? `Finishing it unlocks ${Rules.dollars(change)}.` : `This unlocks ${Rules.dollars(change)}.`;
   }
   $("book-preview").textContent = text;
 }
@@ -253,23 +443,38 @@ $("book-form").addEventListener("submit", (event) => {
   if (!Rules.isDate(book.finished)) return fail("book-error", "book-date", "Enter the date you finished it.");
   if (book.finished > today()) return fail("book-error", "book-date", "The finish date can't be in the future.");
 
-  const adding = !editingId;
-  const before = summary();
-  if (adding) lastAddedId = book.id;
   $("book-dialog").close();
-  if (commit({ ...state, books: withBook(book) }) && adding) celebrate(book, before, summary());
+  if (formIsReading()) return saveReading(book);
+  const before = summary();
+  const adding = form.mode === "finish";
+  if (adding) lastAddedId = book.id;
+  if (commit(withBook(book)) && adding) celebrate(book, before, summary());
 });
 
+function saveReading({ id, title, pages, owned }) {
+  const old = state.reading.find((b) => b.id === id);
+  if (!old && state.reading.length >= Rules.READING_SLOTS) {
+    showAlert("Both reading slots are full. Finish a book or set one aside first.");
+    return;
+  }
+  const book = { id, title, pages, owned, started: old ? old.started : today() };
+  commit({
+    ...state,
+    reading: old ? state.reading.map((b) => (b.id === id ? book : b)) : [...state.reading, book],
+    next: form.fromNext ? null : state.next,
+  });
+}
+
 $("book-remove").addEventListener("click", () => {
-  const book = state.books.find((b) => b.id === editingId);
-  const books = state.books.filter((b) => b.id !== book.id);
-  const lost = summary().unlocked - summary(books).unlocked;
+  const book = state.books.find((b) => b.id === form.id);
+  const without = { ...state, books: state.books.filter((b) => b.id !== form.id) };
+  const lost = summary().unlocked - summary(without).unlocked;
   $("book-dialog").close();
   confirmAction(
     `Remove ${book.title}?`,
     lost > 0 ? `This takes back the ${Rules.dollars(lost)} it unlocked.` : "This won't change your book money.",
     "Remove book",
-    () => commit({ ...state, books })
+    () => commit(without)
   );
 });
 
@@ -302,14 +507,19 @@ function celebrate(book, before, after) {
 
 /* ---------- Purchases ---------- */
 
-$("add-purchase").addEventListener("click", () => {
+let buyingNext = false;
+
+function openPurchase(forNext) {
+  buyingNext = forNext;
   const { balance } = summary();
   $("purchase-available").textContent =
     balance > 0 ? `You have ${Rules.dollars(balance)} to spend.` : "You have nothing to spend yet. Finish a book to unlock some.";
-  $("purchase-amount").value = "";
+  $("purchase-amount").value = forNext ? (state.next.cents / 100).toFixed(2) : "";
   $("purchase-error").textContent = "";
   $("purchase-dialog").showModal();
-});
+}
+
+$("add-purchase").addEventListener("click", () => openPurchase(false));
 
 $("purchase-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -320,7 +530,11 @@ $("purchase-form").addEventListener("submit", (event) => {
     return fail("purchase-error", "purchase-amount", `That's ${Rules.dollars(cents - Math.max(0, balance))} more than you've unlocked.`);
   }
   $("purchase-dialog").close();
-  commit({ ...state, purchases: [...state.purchases, { id: newId(), cents, date: today() }] });
+  commit({
+    ...state,
+    purchases: [...state.purchases, { id: newId(), cents, date: today() }],
+    next: buyingNext && state.next ? { ...state.next, cents: null } : state.next,
+  });
 });
 
 /* ---------- Export, backup and restore ---------- */
@@ -347,7 +561,7 @@ $("restore-file").addEventListener("change", async (event) => {
   }
   confirmAction(
     "Restore this backup?",
-    `It has ${plural(restored.books.length, "book")} and ${plural(restored.purchases.length, "purchase")}. It replaces the ${plural(state.books.length, "book")} saved here now.`,
+    `It has ${plural(restored.books.length, "finished book")}, ${restored.reading.length} in progress and ${plural(restored.purchases.length, "purchase")}. It replaces everything saved here now, including ${plural(state.books.length, "finished book")}.`,
     "Restore backup",
     () => commit(restored)
   );
@@ -355,7 +569,7 @@ $("restore-file").addEventListener("change", async (event) => {
 
 /* ---------- Start ---------- */
 
-$("add-book").addEventListener("click", () => openBook(null));
+$("add-book").addEventListener("click", () => openBook("finish"));
 for (const button of document.querySelectorAll("[data-close]")) {
   button.addEventListener("click", () => button.closest("dialog").close());
 }
@@ -367,5 +581,6 @@ document.addEventListener("visibilitychange", () => {
 });
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
+$("lamp").innerHTML = LAMP;
 load();
 render();

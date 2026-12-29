@@ -9,13 +9,17 @@
   const OWNED_BONUS = 200;
   const BOOK_POINTS = 100;
   const STREAK_POINTS = 50; // first book of a month that continues a streak
+  const DAY_POINTS = 5; // each day marked "I read today"
+  const WEEKLY_GOAL = 4; // days a week
+  const WEEK_POINTS = 15; // for reaching the weekly goal
+  const READING_SLOTS = 2;
 
   const LEVELS = [
     { points: 0, name: "Browser" },
     { points: 100, name: "Page Turner", decor: "fern", decorName: "Potted fern" },
     { points: 300, name: "Regular", decor: "candle", decorName: "Candle" },
     { points: 600, name: "Bookworm", decor: "teacup", decorName: "Cup of tea" },
-    { points: 1000, name: "Night Reader", decor: "lamp", decorName: "Reading lamp" },
+    { points: 1000, name: "Night Reader", decor: "hourglass", decorName: "Hourglass" },
     { points: 1500, name: "Collector", decor: "clock", decorName: "Mantel clock" },
     { points: 2200, name: "Curator", decor: "globe", decorName: "Globe" },
     { points: 3000, name: "Librarian", decor: "bookend", decorName: "Brass bookend" },
@@ -48,18 +52,48 @@
     return Math.round(pages * CENTS_PER_PAGE * (1 + STEP * nth)) + (owned ? OWNED_BONUS : 0);
   }
 
-  function summarize(books, purchases, today) {
-    const sorted = [...books].sort(
-      (a, b) => a.finished.localeCompare(b.finished) || a.added - b.added
-    );
+  const dayNumber = (date) => Date.parse(date + "T00:00:00Z") / 86400000;
+  const dateOf = (day) => new Date(day * 86400000).toISOString().slice(0, 10);
+
+  // The seven dates, Monday to Sunday, of the week containing this date.
+  function weekOf(date) {
+    const day = dayNumber(date);
+    const monday = day - ((day + 3) % 7); // day 0 was a Thursday
+    return Array.from({ length: 7 }, (_, i) => dateOf(monday + i));
+  }
+
+  function summarize(state, today) {
+    const { books, purchases, days } = state;
+    // Reading days and finished books in the order they happened.
+    const events = [
+      ...days.map((date) => ({ date, order: 0 })),
+      ...books.map((book) => ({ date: book.finished, order: 1, book })),
+    ].sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order || (a.book ? a.book.added - b.book.added : 0));
+
     const months = new Map(); // month -> { count, unlocked, streak }
+    const weeks = new Map(); // Monday -> days read
+    const entries = [];
+    const shelf = []; // finished books, with each decoration where it was earned
     let points = 0;
     let unlocked = 0;
     let bestStreak = 0;
     let previous = null;
 
-    const entries = sorted.map((book) => {
-      const key = monthOf(book.finished);
+    const earn = (amount) => {
+      const before = levelFor(points);
+      points += amount;
+      for (let level = before + 1; level <= levelFor(points); level++) shelf.push({ level });
+    };
+
+    for (const { date, book } of events) {
+      if (!book) {
+        const monday = weekOf(date)[0];
+        const count = (weeks.get(monday) || 0) + 1;
+        weeks.set(monday, count);
+        earn(DAY_POINTS + (count === WEEKLY_GOAL ? WEEK_POINTS : 0));
+        continue;
+      }
+      const key = monthOf(date);
       let month = months.get(key);
       let earned = BOOK_POINTS;
       if (!month) {
@@ -73,13 +107,14 @@
       const room = MONTHLY_CAP - month.unlocked;
       const payout = Math.min(room, fullPayout(book.pages, book.owned, month.count));
       if (room === 0) earned *= 2;
-      const levelBefore = levelFor(points);
       month.count++;
       month.unlocked += payout;
       unlocked += payout;
-      points += earned;
-      return { book, payout, points: earned, levelBefore, levelAfter: levelFor(points) };
-    });
+      const entry = { book, payout, points: earned };
+      entries.push(entry);
+      shelf.push(entry);
+      earn(earned);
+    }
 
     const thisMonth = months.get(monthOf(today)) || { count: 0, unlocked: 0 };
     // A streak stays alive until a whole month passes without a book.
@@ -88,6 +123,7 @@
 
     return {
       entries,
+      shelf,
       unlocked,
       spent,
       balance: unlocked - spent,
@@ -95,7 +131,8 @@
       level: levelFor(points),
       streak: alive ? months.get(previous).streak : 0,
       month: { count: thisMonth.count, unlocked: thisMonth.unlocked },
-      badges: BADGES.filter((b) => (b.kind === "books" ? sorted.length : bestStreak) >= b.goal).map((b) => b.id),
+      week: weekOf(today).map((date) => ({ date, read: days.includes(date) })),
+      badges: BADGES.filter((b) => (b.kind === "books" ? entries.length : bestStreak) >= b.goal).map((b) => b.id),
     };
   }
 
@@ -131,37 +168,64 @@
     return !isNaN(date) && date.toISOString().slice(0, 10) === value;
   }
 
+  const emptyState = () => ({ version: 2, books: [], purchases: [], reading: [], next: null, days: [] });
+
   // Checks saved data or a backup file. Throws if anything in it is unusable.
+  // Version 1 data has no reading, next or days, so those start empty.
   function parseState(data) {
     if (!data || !Array.isArray(data.books) || !Array.isArray(data.purchases)) {
       throw new Error("Not a Bookstore backup");
     }
+    const { reading = [], next = null, days = [] } = data;
+    if (!Array.isArray(reading) || !Array.isArray(days) || !days.every(isDate)) throw new Error("Bad reading data");
+
     const ids = new Set();
     const checkId = (id) => {
       if (typeof id !== "string" || !id || ids.has(id)) throw new Error("Bad id");
       ids.add(id);
       return id;
     };
+    const basics = (b) => {
+      if (
+        !b || typeof b.title !== "string" || !b.title.trim() ||
+        !Number.isInteger(b.pages) || b.pages < 1 || b.pages > 9999
+      ) throw new Error("Bad book");
+      return { id: checkId(b.id), title: b.title, pages: b.pages, owned: b.owned === true };
+    };
+    const checkCents = (cents) => {
+      if (!Number.isInteger(cents) || cents < 1) throw new Error("Bad amount");
+      return cents;
+    };
+    const parseNext = () => {
+      if (typeof next.title !== "string" || !next.title.trim()) throw new Error("Bad next book");
+      return { title: next.title, cents: next.cents == null ? null : checkCents(next.cents) };
+    };
+
     return {
-      version: 1,
+      version: 2,
       books: data.books.map((b) => {
-        if (
-          !b || typeof b.title !== "string" || !b.title.trim() || !isDate(b.finished) ||
-          !Number.isInteger(b.pages) || b.pages < 1 || b.pages > 9999 || !Number.isFinite(b.added)
-        ) throw new Error("Bad book");
-        return {
-          id: checkId(b.id), title: b.title, pages: b.pages, owned: b.owned === true,
-          note: typeof b.note === "string" ? b.note : "", finished: b.finished, added: b.added,
-        };
+        const book = basics(b);
+        if (!isDate(b.finished) || !Number.isFinite(b.added)) throw new Error("Bad book");
+        return { ...book, note: typeof b.note === "string" ? b.note : "", finished: b.finished, added: b.added };
       }),
       purchases: data.purchases.map((p) => {
-        if (!p || !Number.isInteger(p.cents) || p.cents < 1 || !isDate(p.date)) throw new Error("Bad purchase");
-        return { id: checkId(p.id), cents: p.cents, date: p.date };
+        if (!p || !isDate(p.date)) throw new Error("Bad purchase");
+        return { id: checkId(p.id), cents: checkCents(p.cents), date: p.date };
       }),
+      reading: reading.map((b) => {
+        const book = basics(b);
+        if (!isDate(b.started)) throw new Error("Bad book");
+        return { ...book, started: b.started };
+      }),
+      next: next ? parseNext() : null,
+      days: [...new Set(days)].sort(),
     };
   }
 
-  const Rules = { MONTHLY_CAP, LEVELS, BADGES, summarize, dollars, parseDollars, toCsv, isDate, parseState };
+  const Rules = {
+    MONTHLY_CAP, WEEKLY_GOAL, READING_SLOTS, LEVELS, BADGES,
+    summarize, weekOf, dollars, parseDollars, toCsv, isDate, emptyState, parseState,
+  };
   if (typeof module !== "undefined") module.exports = Rules;
   else root.Rules = Rules;
 })(this);

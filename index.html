@@ -9,7 +9,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/styles.css?v=2">
 </head>
 <body>
   <header class="top">
@@ -19,13 +19,29 @@
       <p id="month-line" class="quiet"></p>
     </div>
     <div class="actions">
-      <button type="button" class="primary" id="add-book">I finished a book</button>
+      <button type="button" class="secondary" id="add-book">I finished a book</button>
       <button type="button" class="secondary" id="add-purchase">I bought a book</button>
     </div>
   </header>
 
   <main>
     <p id="alert" class="alert" role="alert" hidden></p>
+
+    <section class="desk" aria-labelledby="desk-title">
+      <h2 id="desk-title">Reading now</h2>
+      <div class="desk-top">
+        <div class="desk-item today" id="today">
+          <div class="stage" id="lamp"></div>
+          <div class="today-text">
+            <button type="button" class="primary" id="read-today">I read today</button>
+            <div class="week" id="week" role="group" aria-label="Days you read this week"></div>
+            <p id="week-line" aria-live="polite"></p>
+          </div>
+        </div>
+        <div class="slots" id="slots"></div>
+        <div class="desk-item next" id="next"></div>
+      </div>
+    </section>
 
     <section aria-labelledby="shelf-title">
       <div class="section-head">
@@ -63,7 +79,8 @@
           <summary>How rewards work</summary>
           <p>Each book unlocks $3 per 100 pages, plus $2 if you already owned it. The page amount grows 25% with each further book you finish in the same month.</p>
           <p>You can unlock up to $50 a month. Whatever you don't spend carries over.</p>
-          <p>Every book earns 100 points toward your next level. The first book of the month earns 50 more if you also finished one the month before. Books past the $50 limit earn double.</p>
+          <p>Tap "I read today" on days you read, even for two pages. Each day earns 5 points, and reaching 4 days in a week earns 15 more. Missed one? Tap that day of the week to add it.</p>
+          <p>Every finished book earns 100 points toward your next level. The first book of the month earns 50 more if you also finished one the month before. Books past the $50 limit earn double.</p>
         </details>
       </section>
     </div>
@@ -83,19 +100,21 @@
       <h2 id="book-dialog-title">I finished a book</h2>
       <label for="book-title">Title</label>
       <input id="book-title" maxlength="200" autocomplete="off">
-      <div class="pair">
+      <div class="pair" id="book-pair">
         <div>
           <label for="book-pages">Pages</label>
           <input id="book-pages" inputmode="numeric" autocomplete="off">
         </div>
-        <div>
+        <div id="book-date-field">
           <label for="book-date">Finished</label>
           <input id="book-date" type="date">
         </div>
       </div>
       <label class="check"><input type="checkbox" id="book-owned"> I already owned this book</label>
-      <label for="book-note">Note <span class="optional">(optional)</span></label>
-      <textarea id="book-note" rows="2" maxlength="500"></textarea>
+      <div id="book-note-field">
+        <label for="book-note">Note <span class="optional">(optional)</span></label>
+        <textarea id="book-note" rows="2" maxlength="500"></textarea>
+      </div>
       <p class="preview" id="book-preview" aria-live="polite"></p>
       <p class="error" id="book-error" role="alert"></p>
       <div class="dialog-actions">
@@ -120,6 +139,23 @@
     </form>
   </dialog>
 
+  <dialog id="next-dialog" aria-labelledby="next-dialog-title">
+    <form id="next-form" novalidate>
+      <h2 id="next-dialog-title">Next up</h2>
+      <p>The one book you're looking forward to after these.</p>
+      <label for="next-title">Title</label>
+      <input id="next-title" maxlength="200" autocomplete="off">
+      <label for="next-price">Price <span class="optional">(leave blank if you already have it)</span></label>
+      <input id="next-price" inputmode="decimal" placeholder="0.00" autocomplete="off">
+      <p class="error" id="next-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="remove" id="next-remove">Clear slot</button>
+        <button type="button" class="plain" data-close>Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="confirm-dialog" aria-labelledby="confirm-title">
     <h2 id="confirm-title"></h2>
     <p id="confirm-text"></p>
@@ -140,8 +176,8 @@
     <button type="button" class="primary" data-close>Put it on the shelf</button>
   </dialog>
 
-  <script src="js/rules.js"></script>
-  <script src="js/decor.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/rules.js?v=2"></script>
+  <script src="js/decor.js?v=2"></script>
+  <script src="js/app.js?v=2"></script>
 </body>
 </html>

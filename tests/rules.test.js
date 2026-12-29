@@ -6,7 +6,8 @@ let n = 0;
 const book = (finished, extra = {}) => ({
   id: "b" + ++n, title: "Book " + n, pages: 300, owned: true, note: "", finished, added: n, ...extra,
 });
-const sum = (books, purchases = [], today = "2027-01-31") => Rules.summarize(books, purchases, today);
+const sum = (books, purchases = [], today = "2027-01-31", days = []) =>
+  Rules.summarize({ ...Rules.emptyState(), books, purchases, days }, today);
 const payouts = (s) => s.entries.map((e) => e.payout);
 
 test("payouts escalate within a month and stop at $50", () => {
@@ -66,10 +67,46 @@ test("CSV quotes commas, quotes and line breaks", () => {
   );
 });
 
+test("weeks run Monday to Sunday, across the new year", () => {
+  const week = ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"];
+  for (const day of week) assert.deepStrictEqual(Rules.weekOf(day), week);
+  assert.strictEqual(Rules.weekOf("2027-01-04")[0], "2027-01-04");
+});
+
+test("reading days earn 5 points, and the 4th in a week earns 15 more, once", () => {
+  const days = (...list) => sum([], [], "2027-01-10", list.map((d) => "2027-01-0" + d)).points;
+  assert.strictEqual(days(4, 5, 6), 15);
+  assert.strictEqual(days(4, 5, 6, 7), 35);
+  assert.strictEqual(days(4, 5, 6, 7, 8), 40);
+  assert.strictEqual(days(1, 2, 3, 4), 20); // split over two weeks
+});
+
+test("reading days never unlock money", () => {
+  assert.strictEqual(sum([], [], "2027-01-10", ["2027-01-04", "2027-01-05"]).unlocked, 0);
+});
+
+test("a decoration sits where it was earned", () => {
+  const days = ["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14", "2027-01-18", "2027-01-19", "2027-01-20", "2027-01-21"];
+  const s = sum([book("2027-01-25")], [], "2027-01-31", days); // 105 points before the book
+  assert.deepStrictEqual(s.shelf.map((x) => x.level || "book"), [1, "book"]);
+});
+
 test("a backup survives a round trip and bad files are refused", () => {
-  const state = { version: 1, books: [book("2027-01-01")], purchases: [{ id: "p", cents: 500, date: "2027-01-02" }] };
+  const state = {
+    version: 2, books: [book("2027-01-01")], purchases: [{ id: "p", cents: 500, date: "2027-01-02" }],
+    reading: [{ id: "r", title: "Dune", pages: 600, owned: false, started: "2027-01-03" }],
+    next: { title: "Emma", cents: 1299 }, days: ["2027-01-03", "2027-01-04"],
+  };
   assert.deepStrictEqual(Rules.parseState(JSON.parse(JSON.stringify(state))), state);
-  for (const bad of [null, {}, { books: [{}], purchases: [] }, { books: [book("2027-02-31")], purchases: [] }]) {
-    assert.throws(() => Rules.parseState(bad));
-  }
+  const empty = { books: [], purchases: [] };
+  for (const bad of [
+    null, {}, { books: [{}], purchases: [] }, { books: [book("2027-02-31")], purchases: [] },
+    { ...empty, days: ["soon"] }, { ...empty, reading: [{ id: "r", title: "Dune" }] }, { ...empty, next: { title: "", cents: 1 } },
+    { ...empty, next: { title: "Emma", cents: -1 } },
+  ]) assert.throws(() => Rules.parseState(bad));
+});
+
+test("data saved by the first version still loads", () => {
+  const old = { version: 1, books: [book("2027-01-01")], purchases: [] };
+  assert.deepStrictEqual(Rules.parseState(old), { ...Rules.emptyState(), books: old.books });
 });

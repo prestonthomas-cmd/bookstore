@@ -6,6 +6,9 @@ Finish books to unlock a budget for new ones.
 
 ## How it works
 
+- **Reading now.** Keep up to two books in progress, each showing the money waiting when you finish. Finish one or set it aside to make room.
+- **I read today.** One tap on days you read. The goal is 4 days a week, and it earns points, not money.
+- **Next up.** A single slot for the book you're saving for.
 - **Unlock money.** Each finished book unlocks $3 per 100 pages, plus $2 if you already owned it. The page amount grows 25% with each further book you finish in the same month.
 - **$50 a month at most.** Unspent money rolls over. Record what you spend and it comes off your balance.
 - **Levels and decorations.** Books earn points, and each new level adds a decoration to your shelf. Keeping a monthly streak earns extra points, and books past the $50 limit earn double.
