@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bookstore</title>
+  <meta name="description" content="Finish books to unlock a budget for new ones.">
+  <meta name="theme-color" content="#21352c">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Bookstore</h1>
+    <div class="budget">
+      <p class="balance"><span id="balance">$0.00</span> <span class="balance-label">to spend on books</span></p>
+      <p id="month-line" class="quiet"></p>
+    </div>
+    <div class="actions">
+      <button type="button" class="primary" id="add-book">I finished a book</button>
+      <button type="button" class="secondary" id="add-purchase">I bought a book</button>
+    </div>
+  </header>
+
+  <main>
+    <p id="alert" class="alert" role="alert" hidden></p>
+
+    <section aria-labelledby="shelf-title">
+      <div class="section-head">
+        <h2 id="shelf-title">Your shelf</h2>
+        <button type="button" class="text-button" id="export-csv">Export my books</button>
+      </div>
+      <div class="bookcase">
+        <ul class="shelves" id="shelf"></ul>
+        <p class="empty" id="shelf-empty">Your first finished book goes here.</p>
+      </div>
+    </section>
+
+    <div class="columns">
+      <section class="paper" aria-labelledby="record-title">
+        <h2 id="record-title">Reading record</h2>
+        <p class="level" id="level-name"></p>
+        <progress id="level-progress" aria-labelledby="level-next"></progress>
+        <p id="level-next"></p>
+        <p id="streak-line"></p>
+        <h3>Badges</h3>
+        <ul class="badges" id="badges"></ul>
+      </section>
+
+      <section class="paper" aria-labelledby="ledger-title">
+        <h2 id="ledger-title">Book money</h2>
+        <dl class="totals">
+          <div><dt>Unlocked</dt><dd id="total-unlocked"></dd></div>
+          <div><dt>Spent</dt><dd id="total-spent"></dd></div>
+          <div class="total-left"><dt>Left to spend</dt><dd id="total-left"></dd></div>
+        </dl>
+        <h3>Purchases</h3>
+        <p id="purchases-empty">Nothing bought yet.</p>
+        <ul class="purchases" id="purchases"></ul>
+        <details>
+          <summary>How rewards work</summary>
+          <p>Each book unlocks $3 per 100 pages, plus $2 if you already owned it. The page amount grows 25% with each further book you finish in the same month.</p>
+          <p>You can unlock up to $50 a month. Whatever you don't spend carries over.</p>
+          <p>Every book earns 100 points toward your next level. The first book of the month earns 50 more if you also finished one the month before. Books past the $50 limit earn double.</p>
+        </details>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <p>Your books are saved only in this browser. Download a backup now and then so you can restore them.</p>
+    <div class="footer-actions">
+      <button type="button" class="text-button" id="backup">Download backup</button>
+      <button type="button" class="text-button" id="restore">Restore backup</button>
+      <input type="file" id="restore-file" accept=".json,application/json" hidden>
+    </div>
+  </footer>
+
+  <dialog id="book-dialog" aria-labelledby="book-dialog-title">
+    <form id="book-form" novalidate>
+      <h2 id="book-dialog-title">I finished a book</h2>
+      <label for="book-title">Title</label>
+      <input id="book-title" maxlength="200" autocomplete="off">
+      <div class="pair">
+        <div>
+          <label for="book-pages">Pages</label>
+          <input id="book-pages" inputmode="numeric" autocomplete="off">
+        </div>
+        <div>
+          <label for="book-date">Finished</label>
+          <input id="book-date" type="date">
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="book-owned"> I already owned this book</label>
+      <label for="book-note">Note <span class="optional">(optional)</span></label>
+      <textarea id="book-note" rows="2" maxlength="500"></textarea>
+      <p class="preview" id="book-preview" aria-live="polite"></p>
+      <p class="error" id="book-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="remove" id="book-remove">Remove book</button>
+        <button type="button" class="plain" data-close>Cancel</button>
+        <button type="submit" class="primary" id="book-save">Add to shelf</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="purchase-dialog" aria-labelledby="purchase-dialog-title">
+    <form id="purchase-form" novalidate>
+      <h2 id="purchase-dialog-title">I bought a book</h2>
+      <p id="purchase-available"></p>
+      <label for="purchase-amount">Amount spent</label>
+      <input id="purchase-amount" inputmode="decimal" placeholder="0.00" autocomplete="off">
+      <p class="error" id="purchase-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="plain" data-close>Cancel</button>
+        <button type="submit" class="primary">Record purchase</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text"></p>
+    <div class="dialog-actions">
+      <button type="button" class="plain" data-close>Cancel</button>
+      <button type="button" class="primary" id="confirm-ok"></button>
+    </div>
+  </dialog>
+
+  <dialog id="unlock-dialog" aria-labelledby="unlock-title">
+    <div class="opening-book" aria-hidden="true">
+      <div class="page"><span id="unlock-page"></span></div>
+      <div class="cover" id="unlock-cover"></div>
+    </div>
+    <h2 id="unlock-title"></h2>
+    <p id="unlock-text"></p>
+    <ul class="earned" id="unlock-earned"></ul>
+    <button type="button" class="primary" data-close>Put it on the shelf</button>
+  </dialog>
+
+  <script src="js/rules.js"></script>
+  <script src="js/decor.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
